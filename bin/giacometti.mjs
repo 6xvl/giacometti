@@ -8,7 +8,7 @@ import { connect, install, sleep, clean } from "../lib/mcp.mjs";
 import * as luau from "../lib/luau.mjs";
 
 const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / when a name has a dot)
- start <placeId> [--force]     open the place headless      status | save | close [--save]
+ start <placeId|file.rbxl> [--force]  open headless         status | save | close [--save]
  tree [path] [-d 2]            outline, repeats collapsed    info <path> [Prop...]
  find <name> [--class Part]    instances by name/class       grep <text> [--path p] [--pattern]
  lines <script> <from> [to]    numbered source lines
@@ -121,8 +121,21 @@ page.save(out, quality=85)
   return null;
 }
 
+// A local place file touches no account session, so none of the checks below apply to it.
+async function startFile(file) {
+  mcp = await connect();
+  const { hit: open } = await mcp.find((s) => s.headless, 1500);
+  if (open) throw new Error(`a headless Studio is already running (${open.name}). Close it first.`);
+  spawn(install().studio, ["--headless", "-localPlaceFile", file], { cwd: install().dir, detached: true, stdio: "ignore" }).unref();
+  const { hit } = await mcp.find((s) => s.headless, 90000);
+  if (!hit) throw new Error("Studio did not report in within 90 s" + (mcp.lastError ? `. Bridge said: ${mcp.lastError}` : ""));
+  print(`ready ${hit.id} ${file}`);
+}
+
 async function start() {
-  const place = Number(need(args[0], "placeId"));
+  const target = need(args[0], "placeId or place file");
+  if (/\.rbxlx?$/i.test(target)) return startFile(resolve(target));
+  const place = Number(target);
   mcp = await connect();
   const { all } = await mcp.find((s) => s.placeId === place, 2500);
   const open = all.find((s) => s.placeId === place);
@@ -135,7 +148,7 @@ async function start() {
   }
   spawn(install().studio, ["--headless", "-placeId", String(place)], { cwd: install().dir, detached: true, stdio: "ignore" }).unref();
   const { hit } = await mcp.find((s) => s.headless && s.placeId === place, 90000);
-  if (!hit) throw new Error("Studio did not report in within 90 s (signed in? headless available on this channel?)");
+  if (!hit) throw new Error("Studio did not report in within 90 s (signed in? headless available on this channel?)" + (mcp.lastError ? ` Bridge said: ${mcp.lastError}` : ""));
   for (let i = 0; i < 60; i++) {
     try {
       const { text } = await mcp.call("execute_luau", { studio_id: hit.id, datamodel_type: "Edit", code: "return #workspace:GetChildren()" });
