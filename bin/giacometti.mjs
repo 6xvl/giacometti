@@ -2,10 +2,12 @@
 // giacometti: a small command line over headless Roblox Studio, for LLM agents.
 import { spawn, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { join, resolve, dirname } from "node:path";
+import { join, resolve, dirname, basename, extname } from "node:path";
 import { tmpdir } from "node:os";
 import { connect, install, sleep, clean } from "../lib/mcp.mjs";
 import * as luau from "../lib/luau.mjs";
+import * as cloud from "../lib/cloud.mjs";
+import { glb, unpack, box, colours } from "../lib/glb.mjs";
 
 const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / when a name has a dot)
  start <placeId|file.rbxl> [--force]  open headless         status | save | close [--save]
@@ -17,13 +19,19 @@ const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / wh
  run <file|-> | run -e '<luau>'   run Luau, print what it returns
  shot <name> x y z lx ly lz    picture from a camera         look <path> [--angles front,back,left,right,top,close]
  tool <name> ['<json>'|@file]  any other Studio tool         tools [name]
+ export <path> [-o file.glb]   meshes, textures and bones to one file for Blender
+ import <file|assetId> [parent] [--name n] [--onto MeshPart]   upload if it is a file, then place it
+ upload <file> [--name n] [--group id | --user id]   fbx glb gltf rbxm png jpg mp3 ogg...; prints the asset id
+ versions <placeId>            newest saved and live versions
+ publish <placeId> --version <n> [--to id,id] [--yes]   without --yes it only shows the plan
+ restart <placeId>... [--yes]  close servers on an older version, in those places only
 Options: --studio <id>  --max <chars> (default 6000; the rest goes to a file)
-There is no publish command.`;
+versions, publish, restart and upload need an Open Cloud key, not Studio.`;
 
 const argv = process.argv.slice(2);
 const opts = {};
 const args = [];
-const FLAGS = new Set(["--force", "--save", "--pattern"]);
+const FLAGS = new Set(["--force", "--save", "--pattern", "--yes"]);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (FLAGS.has(a)) opts[a.slice(2)] = true;
@@ -60,6 +68,13 @@ async function attach() {
 
 async function exec(code) {
   const { text } = await mcp.call("execute_luau", { studio_id: studio, datamodel_type: "Edit", code });
+  return text;
+}
+
+/** Like exec, for JSON: a Luau error comes back as text, so say it plainly. */
+async function data(code) {
+  const text = await exec(code);
+  if (!text.startsWith("{")) throw new Error(clean(text));
   return text;
 }
 
@@ -159,8 +174,121 @@ async function start() {
   print(`ready ${hit.id} place ${place}`);
 }
 
+const placeId = (value, what = "placeId") => {
+  if (!/^\d+$/.test(need(value, what))) throw new Error(`${value} is not a place id`);
+  return value;
+};
+const when = (v) => `version ${v.version}${v.at ? ` (${v.at.slice(0, 16).replace("T", " ")} UTC)` : ""}`;
+
+/** Who should own an upload: as told, else the owner of the open place. */
+async function creator() {
+  if (opts.group) return { groupId: String(opts.group) };
+  if (opts.user) return { userId: String(opts.user) };
+  try {
+    if (!studio) await attach();
+    const [kind, id] = (await exec(luau.owner())).split(" ");
+    if (Number(id) > 0) return kind === "Group" ? { groupId: id } : { userId: id };
+  } catch { /* no Studio to ask */ }
+  throw new Error("say who owns it: --group <id> or --user <id>");
+}
+
+async function send(file) {
+  const name = opts.name ?? basename(file, extname(file));
+  const who = await creator();
+  const made = await cloud.upload(file, name, who);
+  print(`uploaded ${made.id} ${made.type} "${name}" for ${who.groupId ? "group " + who.groupId : "user " + who.userId}, moderation: ${made.moderation}`);
+  return made;
+}
+
 const commands = {
   start,
+  async versions() {
+    const all = await cloud.versions(placeId(args[0]));
+    const live = all.find((v) => v.published);
+    print([`newest ${when(all[0])}${all[0].published ? ", live" : ""}`, live ? `live   ${when(live)}` : "never published"].join("\n"));
+  },
+  async publish() {
+    const from = placeId(args[0]);
+    const version = Number(need(opts.version, "--version (see giacometti versions)"));
+    const to = (opts.to ?? from).split(",").map((id) => placeId(id.trim(), "place in --to"));
+    if (new Set(to).size !== to.length) throw new Error("--to names a place twice");
+    const newest = (await cloud.versions(from))[0];
+    if (newest.version !== version && !opts.force) throw new Error(`the newest save of ${from} is ${when(newest)}, not ${version}. Someone may have saved since. Check, then use that number, or --force for the older one.`);
+    const plan = [`publish ${from} version ${version} to:`];
+    for (const place of to) {
+      const all = place === from ? null : await cloud.versions(place);
+      const live = (all ?? (await cloud.versions(from))).find((v) => v.published);
+      if (all && !all[0].published && !opts.force) throw new Error(`${place} has its own unpublished save, ${when(all[0])}, which this would bury. Check, then --force.`);
+      plan.push(` ${place} "${(await cloud.describe(place)).displayName}", live now: ${live ? when(live) : "nothing"}`);
+    }
+    if (!opts.yes) return print(plan.join("\n") + "\nNothing published. Players get this the moment it runs: add --yes only when the user said to publish.");
+    const bytes = await cloud.download(from, version);
+    if (bytes.subarray(0, 7).toString() !== "<roblox") throw new Error("the downloaded version is not a place file");
+    for (const place of to) print(`published ${place} as version ${await cloud.publish(place, bytes)}, live file verified`);
+  },
+  async restart() {
+    placeId(args[0]);
+    const places = args.map((id) => placeId(id));
+    if (!opts.yes) return print(`would close older servers in: ${places.join(", ")}. Players there are disconnected. Add --yes only when the user said to restart.`);
+    await cloud.restart(places);
+    print(`restart accepted for ${places.join(", ")}`);
+  },
+  async upload() {
+    await send(resolve(need(args[0], "file")));
+  },
+  async import() {
+    const what = need(args[0], "file or asset id");
+    await attach();
+    const known = /^\d+$/.test(what);
+    const made = known ? { id: Number(what), type: "Model" } : await send(resolve(what));
+    if (made.type !== "Model") throw new Error(`${made.id} is uploaded, but only models can be placed. Put the id in a property instead.`);
+    const code = opts.onto ? luau.onto(made.id, opts.onto) : luau.insert(made.id, args[1] ?? "Workspace", opts.name ?? (known ? `Asset ${what}` : basename(what, extname(what))), /\.glb$/i.test(what) ? colours(readFileSync(resolve(what))) : []);
+    // A fresh upload can take a moment before Studio may load it.
+    for (let i = 0; ; i++) {
+      try { return print(await exec(code)); }
+      catch (error) {
+        if (known || i >= 5 || !/not found|not trusted|not approved|permission|HTTP|load/i.test(error.message)) throw new Error(`${error.message} (asset ${made.id})`);
+        await sleep(4000);
+      }
+    }
+  },
+  async export() {
+    const path = need(args[0], "path");
+    const file = resolve(opts.o ?? `${path.split(/[./]/).pop().replace(/[<>:"|?*\\]/g, "_")}.glb`);
+    if (extname(file).toLowerCase() !== ".glb") throw new Error("export writes .glb; name the file that way");
+    if (existsSync(file) && !opts.force) throw new Error(`${file} exists; --force to replace it`);
+    await attach();
+    const list = JSON.parse(await data(luau.meshList(path, 400)));
+    const meshes = new Map(), images = new Map(), missing = [];
+    try {
+      for (const [i, part] of list.parts.entries()) {
+        if (meshes.has(part.mesh)) continue;
+        if (part.box) { meshes.set(part.mesh, box(part.size)); continue; }
+        try {
+          const head = JSON.parse(await data(luau.meshOpen(i + 1)));
+          const pieces = [];
+          for (let at = 0; at < head.bytes; at += CHUNK) pieces.push(Buffer.from(await exec(luau.meshChunk(at, CHUNK)), "base64"));
+          const bytes = Buffer.concat(pieces);
+          if (bytes.length !== head.bytes) throw new Error(`read ${bytes.length} of ${head.bytes} bytes`);
+          meshes.set(part.mesh, unpack(head, bytes));
+        } catch (error) { meshes.set(part.mesh, null); missing.push(`${part.name}: ${clean(error.message).slice(0, 120)}`); }
+      }
+    } finally { await exec(luau.meshDone()).catch(() => {}); }
+    const parts = list.parts.filter((p) => meshes.get(p.mesh));
+    if (!parts.length) throw new Error(`nothing readable. ${missing.join("; ")}`);
+    for (const id of new Set(parts.map((p) => p.texture).filter(Boolean))) {
+      try {
+        const bytes = await cloud.download(id);
+        if (bytes[0] !== 0x89 && bytes[0] !== 0xff) throw new Error("not a png or jpeg");
+        images.set(id, bytes);
+      } catch (error) { missing.push(`texture ${id}: ${error.message.slice(0, 120)}`); }
+    }
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, glb(parts, meshes, images));
+    const bones = Math.max(...parts.map((p) => meshes.get(p.mesh).bones.length));
+    print([`${file}  ${parts.length} parts, ${parts.reduce((n, p) => n + meshes.get(p.mesh).triangles, 0)} triangles, ${images.size} textures${bones ? `, ${bones} bones` : ""}`,
+      ...missing.map((m) => `left out ${m}`), ...(list.skipped.length ? [`left out ${list.skipped.length} parts that are not meshes or blocks: ${list.skipped.slice(0, 8).join(", ")}`] : [])].join("\n"));
+  },
   async status() {
     mcp = await connect();
     const { all } = await mcp.find((s) => s.headless, 2500);
@@ -305,7 +433,7 @@ const commands = {
     const name = need(args[0], "tool name");
     const raw = args[1] ?? "{}";
     const input = JSON.parse(raw.startsWith("@") ? readFileSync(raw.slice(1), "utf8") : raw);
-    if (name === "publish" || /publish/i.test(name)) throw new Error("publishing is not done from here");
+    if (name === "publish" || /publish/i.test(name)) throw new Error("use: giacometti publish <placeId> --version <n>");
     await attach();
     const { text, images } = await mcp.call(name, { studio_id: studio, ...input });
     if (text) print(clean(text));

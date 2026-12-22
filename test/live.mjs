@@ -56,12 +56,28 @@ try {
   run("run", "-e", `local p = Instance.new("Part") p.Name = "GiacomettiTestPart" p.Anchored = true p.Position = Vector3.new(0, 40, 0) p.Size = Vector3.new(4, 2, 1) p.Parent = workspace`);
   r = run("look", "Workspace.GiacomettiTestPart", "-o", dir);
   check("look makes one sheet", r.endsWith("sheet.jpg") && statSync(r).size > 1000, r);
+  // Meshes: a block needs no upload and no key. Pass a mesh asset id you own as TEST_MESH to check import too.
+  const glbFile = join(dir, "part.glb");
+  r = run("export", "Workspace.GiacomettiTestPart", "-o", glbFile);
+  const made = r.startsWith("FAILED") ? null : readFileSync(glbFile);
+  check("export writes a whole glb", made?.toString("latin1", 0, 4) === "glTF" && made.readUInt32LE(8) === made.length && r.includes("12 triangles"), r);
+  r = run("export", "Workspace.GiacomettiTestPart", "-o", glbFile);
+  check("export keeps an existing file", r.includes("--force"), r);
+  if (process.env.TEST_MESH) {
+    r = run("import", process.env.TEST_MESH, "ServerStorage", "--name", "GiacomettiTestMesh");
+    check("import places a mesh", r.startsWith("OK ServerStorage.GiacomettiTestMesh"), r);
+    run("run", "-e", `local p = game.ServerStorage.GiacomettiTestMesh p.TextureID = "rbxassetid://1" p.Size = Vector3.new(1, 2, 3)`);
+    r = run("import", process.env.TEST_MESH, "--onto", "ServerStorage.GiacomettiTestMesh");
+    check("import --onto swaps the mesh", r.startsWith("OK"), r);
+    r = run("info", "ServerStorage.GiacomettiTestMesh", "TextureID", "Size");
+    check("--onto keeps texture and size", r.includes("TextureID=rbxassetid://1") && r.includes("Size=1,2,3"), r);
+  }
   r = run("tools", "screen_capture");
   check("tools describes one tool", r.includes("camera_position") && r.length < 2000, r);
   r = run("tool", "get_studio_state");
   check("tool passes through", !r.startsWith("FAILED"), r);
 } finally {
-  run("run", "-e", `local m = game.ServerStorage:FindFirstChild("GiacomettiTest") if m then m:Destroy() end local p = workspace:FindFirstChild("GiacomettiTestPart") if p then p:Destroy() end`);
+  run("run", "-e", `local m = game.ServerStorage:FindFirstChild("GiacomettiTest") if m then m:Destroy() end local p = workspace:FindFirstChild("GiacomettiTestPart") if p then p:Destroy() end local q = game.ServerStorage:FindFirstChild("GiacomettiTestMesh") if q then q:Destroy() end`);
 }
 console.log(failed ? `${failed} failed` : "all passed");
 process.exitCode = failed ? 1 : 0;

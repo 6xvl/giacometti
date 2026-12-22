@@ -18,7 +18,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = message;
   if (id === undefined) return;
   if (method === "initialize")
-    send(id, { result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "giacometti", version: "0.1.0" } } });
+    send(id, { result: { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "giacometti", version: "0.2.0" } } });
   else if (method === "tools/list") send(id, { result: { tools: [tool] } });
   else if (method === "ping") send(id, { result: {} });
   else if (method === "tools/call" && params.name === tool.name) {

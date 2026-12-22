@@ -12,14 +12,15 @@ Named after Alberto Giacometti, the sculptor known for very thin figures.
 
 ## What it does
 
-Studio ships its own MCP server. Loaded as it is, its tool list and descriptions are about 100,000 characters before the agent has done anything (measured on the build this was written against). Giacometti talks to the same server from a shell command, so the agent loads a skill of about 2,200 characters and the output it asks for.
+Studio ships its own MCP server. Loaded as it is, its tool list and descriptions are about 100,000 characters before the agent has done anything (measured on the build this was written against). Giacometti talks to the same server from a shell command, so the agent loads a skill of about 3,700 characters and the output it asks for.
 
 1. opens a place with no window
 2. shows the tree with repeated parts collapsed, and searches scripts
 3. copies a script to a file and writes it back, only if nobody changed it meanwhile
 4. checks syntax before writing
 5. photographs an object from six sides as one picture
-6. saves. It cannot publish
+6. moves meshes both ways: out to a `.glb` for Blender with textures and bones, and back in
+7. saves, and publishes only when told to, after showing the plan
 
 ## Examples
 
@@ -64,6 +65,29 @@ OK ServerScriptService.Shop 178 bytes
 
 `giacometti look Workspace.Chair` takes the front, back, left, right, top and a close view, and returns them as one picture. It made the image at the top of this page.
 
+**Taking a model to Blender and back:**
+
+```text
+$ giacometti export Workspace.Chair -o chair.glb
+.../chair.glb  8 parts, 96 triangles, 0 textures
+
+$ giacometti import chair.glb Workspace --name NewChair
+```
+
+`import <file> --onto <MeshPart>` swaps only the geometry of a part that is already there and keeps its texture, size and bones.
+
+**Publishing.** Without `--yes` it only says what it would do. With it, the version goes live and the live file is downloaded again and compared:
+
+```text
+$ giacometti publish 1234 --version 57 --to 1234,5678
+publish 1234 version 57 to:
+ 1234 "Lobby", live now: version 52 (2026-01-10 14:23 UTC)
+ 5678 "Game", live now: version 18 (2026-01-10 14:23 UTC)
+Nothing published. Players get this the moment it runs: add --yes only when the user said to publish.
+```
+
+It refuses if someone saved a newer version than the one you name.
+
 ## Commands
 
 | Command | What you get |
@@ -78,6 +102,9 @@ OK ServerScriptService.Shop 178 bytes
 | `look <path>`, `shot` | pictures |
 | `tool <name> '<json>'` | any other Studio tool |
 | `save`, `close` | save a version, close Studio |
+| `export <path>`, `import <file or assetId>` | meshes out to `.glb`, and in |
+| `upload <file>` | the asset id of a model, picture or sound |
+| `versions`, `publish`, `restart` | newest and live versions, going live, closing old servers |
 
 `giacometti help` lists every option.
 
@@ -102,6 +129,8 @@ Then give it to your agent. It uses the open [Agent Skills](https://agentskills.
 { "mcpServers": { "giacometti": { "command": "node", "args": ["/path/to/giacometti/bin/giacometti-mcp.mjs"] } } }
 ```
 
+Uploading, publishing and exporting textures use Roblox Open Cloud, so they need an [API key](https://create.roblox.com/docs/cloud/auth/api-keys) allowed to read and write your assets (and to manage the experience for `restart`). Put it in `ROBLOX_OPEN_CLOUD_API_KEY`, or name the file that holds it in `~/.giacometti.json`: `{"keyFile": "path/to/.env"}`. It is never printed.
+
 ## Use
 
 ```
@@ -115,7 +144,8 @@ Use giacometti to find why the shop charges the wrong price
 - All tools on one computer share Studio's local bridge. If another one hangs it, `start` reports "Unable to reach Roblox Studio"; restart that other tool.
 - `run` works in edit mode: there is no player, and it does not playtest.
 - Made and tested on Windows. The macOS path is a guess and untested. Roblox can change its tools at any time.
-- `npm test` checks it against an open headless Studio. Use a test place.
+- `npm test` checks publishing against a pretend Roblox, then the rest against an open headless Studio. Use a test place.
+- Export covers mesh parts and blocks. Wedges, unions and other shapes are listed as left out.
 
 ## Licence
 
