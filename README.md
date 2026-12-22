@@ -8,7 +8,7 @@ One command, one picture. The front view looks fine; the **back** view shows tha
 
 Named after Alberto Giacometti, the sculptor known for very thin figures.
 
-![Studio's full tool list is a tall stack of pages; the giacometti skill is one page](docs/why.png)
+![The agent talks to giacometti, which talks to StudioMCP and headless Studio; scripts go to local files](docs/how.svg)
 
 ## What it does
 
@@ -58,7 +58,7 @@ $ giacometti push Shop.luau
 OK ServerScriptService.Shop 178 bytes
 ```
 
-![A script is pulled to a local file, one line is changed, and it is pushed back. Nothing is written if someone else changed it or it will not run](docs/edit.png)
+![A script is pulled to a local file, one line is changed, and it is pushed back. Nothing is written if someone else changed it or it will not run](docs/edit.svg)
 
 **Checking a model from every side:**
 
