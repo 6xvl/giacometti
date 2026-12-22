@@ -1,6 +1,6 @@
 ---
 name: giacometti
-description: Read, edit and photograph a Roblox place through headless Studio with few tokens, move meshes in and out, and publish. Use for any Roblox Studio work (inspecting the tree, reading or changing scripts, running Luau, taking pictures), for exporting, uploading or importing meshes, and for publishing a place or restarting its servers, when the giacometti command is available.
+description: Read, edit and photograph a Roblox place through headless Studio with few tokens, move meshes in and out, and publish. Use for any Roblox Studio work (inspecting the tree, reading or changing scripts, running Luau, taking pictures), for exporting, uploading or importing meshes, for finding what players can or cannot see from given spots, and for publishing a place or restarting its servers, when the giacometti command is available.
 ---
 
 # giacometti
@@ -16,12 +16,12 @@ description: Read, edit and photograph a Roblox place through headless Studio wi
 Check what the task needs before you start. If something is missing, tell the user which item, why, and how to fix it, in plain words. Do not work around it.
 - **Node 18 or newer**, and the `giacometti` command itself: `npm link` in the cloned repository.
 - **Roblox Studio with headless mode, signed in** to an account that can edit the place. Only the user can sign in.
-- **Their own Open Cloud API key**, only for `review`, `versions`, `publish`, `restart`, `upload`, textures in `export`, and `import` of a file. Everything else works without it.
+- **Their own Open Cloud API key**, only for `review`, `download`, `versions`, `publish`, `restart`, `upload`, textures in `export`, and `import` of a file. Everything else works without it.
   - They make it at https://create.roblox.com/dashboard/credentials, with read and write access to assets, for the account or group that owns the game. `restart` also needs write access to that experience.
   - It goes in the `ROBLOX_OPEN_CLOUD_API_KEY` environment variable, or in a file named by `~/.giacometti.json`: `{"keyFile": "path/to/.env"}`, with the line `ROBLOX_OPEN_CLOUD_API_KEY=...`.
   - Never ask them to paste the key into the chat, and never print it or commit it.
 - `no API key` means it is not set up. An answer of 401 or 403 means the key is wrong, expired, or not allowed to touch that game.
-- **Python with Pillow** is optional. Without it `look` gives separate pictures.
+- **Python with Pillow** is needed for `visible`. Without it `look` gives separate pictures.
 
 ## Spend few tokens
 1. Look in this order: `tree` (narrow path, low `-d`), `find`, `grep`, `lines`, `info`. Never dump a whole service or script to read a few lines.
@@ -38,6 +38,18 @@ Check what the task needs before you start. If something is missing, tell the us
 - `review <assetId>...` says whether an upload is `Approved`, `Reviewing` or `Rejected`. An upload that says `Reviewing` can still be refused later, and plays or shows as nothing until it is approved. Never upload a rejected file again.
 - Uploads are permanent and moderated. Look at the thing first and check it against Roblox's current rules.
 - After an import, `look` at it. Files from Blender can arrive turned.
+
+## What can be seen
+`visible` answers "which of these parts can a player ever see from here?" from real pictures, so walls, hills and other parts in the way all count. Use it to find scenery that is drawn for nothing, or to prove that something is hidden.
+1. `download <placeId> -o copy.rbxl`, then `start copy.rbxl`. The scan repaints the whole map, so it refuses to run in a real place.
+2. `visible <path>... --views views.txt -o unseen.json`. A view is `x y z lookX lookY lookZ`, one per line. For a room, put the cameras just outside each window and door, looking out: whatever is seen from further inside passes through there too.
+   - `--open <path,path>` leaves out doors that can open. See-through parts are already left out.
+   - `--gaps 0.7` for leaves and fences with see-through textures. Without it they count as solid and hide what is behind them.
+   - Pictures needed: views x digits, and twice that with `--gaps`. 3,000 parts take 5 digits. Run long scans in the background.
+3. `close`, `start <placeId>`, then `mark unseen.json <Tag>` tags the parts nobody can see. Only code that reads the tag hides them.
+4. Check it from other spots than the ones you scanned: paint the tagged parts bright pink in a copy and look for pink.
+
+Scan again when walls, windows or the parts themselves move. Views you did not give are not covered.
 
 ## Publishing
 Only when the user says so, each time. No Studio is needed.

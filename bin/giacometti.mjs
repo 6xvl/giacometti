@@ -8,6 +8,7 @@ import { connect, install, sleep, clean } from "../lib/mcp.mjs";
 import * as luau from "../lib/luau.mjs";
 import * as cloud from "../lib/cloud.mjs";
 import { glb, unpack, box, colours } from "../lib/glb.mjs";
+import * as view from "../lib/view.mjs";
 
 const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / when a name has a dot)
  start <placeId|file.rbxl> [--force]  open headless         status | save | close [--save]
@@ -18,16 +19,20 @@ const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / wh
  new <script> <file> [--class ModuleScript]
  run <file|-> | run -e '<luau>'   run Luau, print what it returns
  shot <name> x y z lx ly lz    picture from a camera         look <path> [--angles front,back,left,right,top,close]
+ visible <path>... --views <file> | --from x,y,z,lookX,lookY,lookZ;...   which parts can be seen from there
+      [--open <path,path>] [--gaps 0.7] [-o unseen.json]   works on a downloaded copy only, and repaints it
+ mark <unseen.json> <Tag>      tag the parts a scan never saw, in the real place
  tool <name> ['<json>'|@file]  any other Studio tool         tools [name]
  export <path> [-o file.glb]   meshes, textures and bones to one file for Blender
  import <file|assetId> [parent] [--name n] [--onto MeshPart]   upload if it is a file, then place it
  upload <file> [--name n] [--group id | --user id]   fbx glb gltf rbxm png jpg mp3 ogg...; prints the asset id
  review [assetId...]           moderation state; without ids, every sound and picture in the open place
+ download <placeId> [--version n] [-o file.rbxl]   a local copy to try things on
  versions <placeId>            newest saved and live versions
  publish <placeId> --version <n> [--to id,id] [--yes]   without --yes it only shows the plan
  restart <placeId>... [--yes]  close servers on an older version, in those places only
 Options: --studio <id>  --max <chars> (default 6000; the rest goes to a file)
-review, versions, publish, restart and upload need an Open Cloud key, not Studio.`;
+review, download, versions, publish, restart and upload need an Open Cloud key, not Studio.`;
 
 const argv = process.argv.slice(2);
 const opts = {};
@@ -139,6 +144,7 @@ page.save(out, quality=85)
 
 // A local place file touches no account session, so none of the checks below apply to it.
 async function startFile(file) {
+  if (!existsSync(file)) throw new Error(`no such file: ${file}`);
   mcp = await connect();
   const { hit: open } = await mcp.find((s) => s.headless, 1500);
   if (open) throw new Error(`a headless Studio is already running (${open.name}). Close it first.`);
@@ -409,6 +415,50 @@ const commands = {
     if (n.length !== 6 || n.some((v) => !Number.isFinite(v))) throw new Error("shot needs: name x y z lookX lookY lookZ");
     await attach();
     print(await capture(name, n.slice(0, 3), n.slice(3)));
+  },
+  async visible() {
+    need(args[0], "path");
+    const from = view.views(opts.views ? readFileSync(opts.views, "utf8") : opts.from ?? "");
+    const gaps = Number(opts.gaps ?? 1);
+    if (!(gaps > 0 && gaps <= 1)) throw new Error("--gaps is a size from 0 to 1, such as 0.7");
+    await attach();
+    const started = await exec(luau.scanStart(args, opts.open?.split(",") ?? []));
+    if (!/^\d+$/.test(started)) throw new Error(clean(started));
+    const total = Number(started);
+    const digits = view.digits(total);
+    const seen = new Set();
+    const keep = opts.o;
+    delete opts.o; // capture() would put the pictures there
+    for (const scale of new Set([1, gaps])) {
+      const files = from.map(() => []);
+      for (let d = 0; d < digits; d++) {
+        await exec(luau.scanPaint(d, scale));
+        for (const [i, v] of from.entries()) files[i].push(await capture(`scan-${i}-${d}`, v.slice(0, 3), v.slice(3)));
+      }
+      for (const n of view.decode(files.flat(), digits)) if (n <= total) seen.add(n);
+    }
+    const text = await exec(luau.scanUnseen([...seen]));
+    if (!text.startsWith("UNSEEN")) throw new Error(clean(text));
+    const unseen = text.split("\n").slice(1).filter(Boolean);
+    const out = resolve(keep ?? join(home, `unseen-${Date.now()}.json`));
+    writeFileSync(out, JSON.stringify({ paths: args, views: from, unseen }, null, 1));
+    print(`${total - unseen.length} of ${total} parts can be seen from ${from.length} view${from.length > 1 ? "s" : ""}, ${unseen.length} never\n${out}\nThis copy is repainted now: close it.`);
+  },
+  async mark() {
+    const { paths, unseen } = JSON.parse(readFileSync(need(args[0], "unseen.json"), "utf8"));
+    const tag = need(args[1], "tag");
+    await attach();
+    const text = await exec(luau.mark(paths, unseen, tag));
+    if (!text.startsWith("OK")) throw new Error(clean(text));
+    print(text);
+  },
+  async download() {
+    const id = placeId(args[0]);
+    const version = opts.version ?? (await cloud.versions(id))[0].version;
+    const file = resolve(opts.o ?? `${id}-v${version}.rbxl`);
+    if (existsSync(file) && !opts.force) throw new Error(`${file} exists. Pick another -o, or --force.`);
+    writeFileSync(file, await cloud.download(id, version));
+    print(file);
   },
   async look() {
     const path = need(args[0], "path");

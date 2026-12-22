@@ -77,6 +77,24 @@ try {
     r = run("info", "ServerStorage.GiacomettiTestMesh", "TextureID", "Size");
     check("--onto keeps texture and size", r.includes("TextureID=rbxassetid://1") && r.includes("Size=1,2,3"), r);
   }
+  const unseen = join(dir, "unseen.json");
+  writeFileSync(unseen, JSON.stringify({ paths: ["Workspace.GiacomettiTestPart"], unseen: ["GiacomettiTestPart;0.00;40.00;0.00", "Gone;1.00;2.00;3.00"] }));
+  r = run("mark", unseen, "GiacomettiTestTag");
+  check("mark tags the listed part and counts the missing one", r.includes("tagged 1 of 1") && r.includes("1 listed parts not found"), r);
+  writeFileSync(unseen, JSON.stringify({ paths: ["Workspace.GiacomettiTestPart"], unseen: [] }));
+  r = run("mark", unseen, "GiacomettiTestTag");
+  check("mark takes the tag off what is seen again", r.includes("tagged 0 of 1") && r.includes("removed from 1"), r);
+  // A scan repaints everything, so it is only tried where it must refuse. TEST_SCAN=1 runs it for real and leaves the open copy black.
+  const local = run("run", "-e", "return tostring(game.PlaceId == 0)") === "true";
+  if (!local) {
+    r = run("visible", "Workspace.GiacomettiTestPart", "--from", "0,40,20,0,40,0");
+    check("visible refuses a real place", r.includes("real place"), r);
+  } else if (process.env.TEST_SCAN) {
+    run("run", "-e", `local w = workspace.GiacomettiTestPart:Clone() w.Name = "GiacomettiTestWall" w.Size = Vector3.new(30, 30, 1) w.Position = Vector3.new(0, 40, -10) w.Parent = workspace local b = w:Clone() b.Name = "GiacomettiTestPart2" b.Size = Vector3.one * 4 b.Position = Vector3.new(0, 40, -20) b.Parent = workspace`);
+    r = run("visible", "Workspace.GiacomettiTestPart", "Workspace.GiacomettiTestWall", "Workspace.GiacomettiTestPart2", "--from", "0,40,20,0,40,0", "-o", unseen);
+    const hidden = JSON.parse(readFileSync(unseen, "utf8")).unseen;
+    check("visible finds only the part behind the wall unseen", r.startsWith("2 of 3") && hidden.length === 1 && hidden[0].startsWith("GiacomettiTestPart2;"), r);
+  }
   r = run("tools", "screen_capture");
   check("tools describes one tool", r.includes("camera_position") && r.length < 2000, r);
   r = run("tool", "get_studio_state");

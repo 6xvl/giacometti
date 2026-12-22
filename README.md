@@ -100,6 +100,9 @@ It refuses if someone saved a newer version than the one you name.
 | `pull`, `push`, `new` | scripts as local files |
 | `run <file>` | what your Luau returns |
 | `look <path>`, `shot` | pictures |
+| `visible <path>... --views <file>` | which parts can be seen from those spots, and which never |
+| `mark <unseen.json> <Tag>` | tags on the parts nobody can see |
+| `download <placeId>` | a local copy to try things on |
 | `tool <name> '<json>'` | any other Studio tool |
 | `save`, `close` | save a version, close Studio |
 | `export <path>`, `import <file or assetId>` | meshes out to `.glb`, and in |
@@ -111,7 +114,7 @@ It refuses if someone saved a newer version than the one you name.
 
 ## Install
 
-You need Node 18 or newer, a signed-in Roblox Studio with headless mode, Python with Pillow if you want `look` to combine its pictures, and an AI agent that can run commands on your computer.
+You need Node 18 or newer, a signed-in Roblox Studio with headless mode, Python with Pillow for `visible` (and for `look` to combine its pictures), and an AI agent that can run commands on your computer.
 
 ```bash
 git clone https://github.com/6xvl/giacometti
@@ -145,7 +148,7 @@ Use giacometti to find why the shop charges the wrong price
 - All tools on one computer share Studio's local bridge. If another one hangs it, `start` reports "Unable to reach Roblox Studio"; restart that other tool.
 - `run` works in edit mode: there is no player, and it does not playtest.
 - Made and tested on Windows. The macOS path is a guess and untested. Roblox can change its tools at any time.
-- `npm test` checks publishing against a pretend Roblox, then the rest against an open headless Studio. Use a test place.
+- `npm test` checks publishing against a pretend Roblox, reads made-up scan pictures, then checks the rest against an open headless Studio. Use a test place.
 - Export covers mesh parts and blocks. Wedges, unions and other shapes are listed as left out.
 
 ## Licence
