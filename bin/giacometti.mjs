@@ -1,0 +1,316 @@
+#!/usr/bin/env node
+// giacometti: a small command line over headless Roblox Studio, for LLM agents.
+import { spawn, execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { connect, install, sleep, clean } from "../lib/mcp.mjs";
+import * as luau from "../lib/luau.mjs";
+
+const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / when a name has a dot)
+ start <placeId> [--force]     open the place headless      status | save | close [--save]
+ tree [path] [-d 2]            outline, repeats collapsed    info <path> [Prop...]
+ find <name> [--class Part]    instances by name/class       grep <text> [--path p] [--pattern]
+ lines <script> <from> [to]    numbered source lines
+ pull <script>... [-o dir]     scripts to local files        push <file>...   write back, refuses if stale
+ new <script> <file> [--class ModuleScript]
+ run <file|-> | run -e '<luau>'   run Luau, print what it returns
+ shot <name> x y z lx ly lz    picture from a camera         look <path> [--angles front,back,left,right,top,close]
+ tool <name> ['<json>'|@file]  any other Studio tool         tools [name]
+Options: --studio <id>  --max <chars> (default 6000; the rest goes to a file)
+There is no publish command.`;
+
+const argv = process.argv.slice(2);
+const opts = {};
+const args = [];
+const FLAGS = new Set(["--force", "--save", "--pattern"]);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (FLAGS.has(a)) opts[a.slice(2)] = true;
+  else if (a === "-d" || a === "-o" || a === "-e" || /^--[a-z]+$/.test(a)) opts[a.replace(/^-+/, "")] = argv[++i];
+  else args.push(a);
+}
+const command = args.shift();
+const home = join(tmpdir(), "giacometti");
+mkdirSync(home, { recursive: true });
+
+function print(text) {
+  const max = Number(opts.max ?? 6000);
+  if (text.length <= max) return console.log(text);
+  const file = join(home, `out-${Date.now()}.txt`);
+  writeFileSync(file, text);
+  console.log(`${text.slice(0, max)}\n... ${text.length - max} more characters in ${file}`);
+}
+
+const need = (value, what) => {
+  if (value === undefined) throw new Error(`missing ${what}. Run giacometti with no arguments for usage.`);
+  return value;
+};
+
+let mcp;
+let studio;
+async function attach() {
+  mcp = await connect();
+  const match = opts.studio ? (s) => s.id === opts.studio : (s) => s.headless;
+  const { hit, all } = await mcp.find(match);
+  if (hit) return (studio = hit.id);
+  if (!opts.studio && all.length === 1) return (studio = all[0].id);
+  throw new Error(all.length ? `no headless Studio. Open: ${all.map((s) => `${s.id} ${s.name}`).join("; ")}. Use --studio <id>.` : "no Studio running. Use: giacometti start <placeId>");
+}
+
+async function exec(code) {
+  const { text } = await mcp.call("execute_luau", { studio_id: studio, datamodel_type: "Edit", code });
+  return text;
+}
+
+const CHUNK = 24000;
+async function source(path) {
+  const parts = [];
+  let total = 0;
+  let got = 0;
+  do {
+    const text = await exec(luau.chunk(path, got, CHUNK));
+    const at = text.indexOf(":");
+    const size = Number(text.slice(0, at));
+    if (!Number.isFinite(size)) throw new Error(clean(text));
+    total = size;
+    const piece = Buffer.from(text.slice(at + 1), "base64");
+    parts.push(piece);
+    got += piece.length;
+    if (!piece.length) break;
+  } while (got < total);
+  if (got !== total) throw new Error(`read ${got} of ${total} bytes of ${path}`);
+  return Buffer.concat(parts).toString("utf8");
+}
+
+const meta = (file) => file + ".gia";
+
+async function capture(name, position, target) {
+  const { text, images } = await mcp.call("screen_capture", {
+    studio_id: studio, datamodel_type: "Edit", capture_id: name, camera_position: position, look_at_position: target,
+  });
+  if (!images.length) throw new Error(text || "no picture returned");
+  const file = resolve(opts.o ?? home, `${name}.${images[0].mimeType.includes("png") ? "png" : "jpg"}`);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, Buffer.from(images[0].data, "base64"));
+  return file;
+}
+
+// One contact sheet costs an agent far less than five full pictures. Needs Python with Pillow.
+function sheet(files, names, out) {
+  const script = `
+import sys
+from PIL import Image, ImageDraw
+out, pairs = sys.argv[1], sys.argv[2:]
+files, names = pairs[::2], pairs[1::2]
+cols = 3 if len(files) > 4 else max(1, min(2, len(files)))
+w, h = 640, 360
+page = Image.new("RGB", (cols * w, -(-len(files) // cols) * h))
+for i, (f, n) in enumerate(zip(files, names)):
+    im = Image.open(f).convert("RGB"); im.thumbnail((w, h))
+    at = ((i % cols) * w, (i // cols) * h)
+    page.paste(im, at); ImageDraw.Draw(page).text((at[0] + 8, at[1] + 6), n, fill=(255, 255, 0))
+page.save(out, quality=85)
+`;
+  for (const python of ["python", "python3"]) {
+    try {
+      execFileSync(python, ["-I", "-c", script, out, ...files.flatMap((f, i) => [f, names[i]])], { stdio: "ignore" });
+      return out;
+    } catch { /* try the next one */ }
+  }
+  return null;
+}
+
+async function start() {
+  const place = Number(need(args[0], "placeId"));
+  mcp = await connect();
+  const { all } = await mcp.find((s) => s.placeId === place, 2500);
+  const open = all.find((s) => s.placeId === place);
+  if (open?.headless) return print(`already running ${open.id}`);
+  if (open && !opts.force) throw new Error("that place is open in a Studio window. Starting headless would disconnect it. Close it first, or --force.");
+  if (!opts.force && process.platform === "win32") {
+    const running = execFileSync("tasklist", ["/FI", "IMAGENAME eq RobloxStudioBeta.exe", "/NH"]).toString();
+    if (running.includes("RobloxStudioBeta.exe") && !all.length)
+      throw new Error("a Studio is running that does not report its place. If it has this place open, headless would disconnect it. Check, then --force.");
+  }
+  spawn(install().studio, ["--headless", "-placeId", String(place)], { cwd: install().dir, detached: true, stdio: "ignore" }).unref();
+  const { hit } = await mcp.find((s) => s.headless && s.placeId === place, 90000);
+  if (!hit) throw new Error("Studio did not report in within 90 s (signed in? headless available on this channel?)");
+  for (let i = 0; i < 60; i++) {
+    try {
+      const { text } = await mcp.call("execute_luau", { studio_id: hit.id, datamodel_type: "Edit", code: "return #workspace:GetChildren()" });
+      if (Number(text) > 0) break;
+    } catch { /* still loading */ }
+    await sleep(500);
+  }
+  print(`ready ${hit.id} place ${place}`);
+}
+
+const commands = {
+  start,
+  async status() {
+    mcp = await connect();
+    const { all } = await mcp.find((s) => s.headless, 2500);
+    print(all.length ? all.map((s) => `${s.id} ${s.headless ? "headless" : "window"} ${s.mode} ${s.name}`).join("\n") : "no Studio running");
+  },
+  async save() {
+    await attach();
+    print((await mcp.call("save_place", { studio_id: studio })).text);
+  },
+  async close() {
+    await attach();
+    if (opts.save) print((await mcp.call("save_place", { studio_id: studio })).text);
+    print((await mcp.call("close_place", { studio_id: studio })).text || "closed");
+  },
+  async tree() {
+    await attach();
+    print(await exec(luau.tree(args[0] ?? "", Number(opts.d ?? (args[0] ? 2 : 1)), 300)));
+  },
+  async info() {
+    const path = need(args[0], "path");
+    await attach();
+    print(await exec(luau.info(path, args.slice(1))));
+  },
+  async find() {
+    if (!args[0] && !opts.class) need(undefined, "name or --class");
+    await attach();
+    print(await exec(luau.locate(args[0] ?? "", opts.class ?? "", 60)));
+  },
+  async grep() {
+    const needle = need(args[0], "text");
+    await attach();
+    print(await exec(luau.grep(needle, !!opts.pattern, opts.path ?? "", 80)));
+  },
+  async lines() {
+    const path = need(args[0], "script");
+    const from = Number(need(args[1], "first line"));
+    await attach();
+    print(await exec(luau.lines(path, from, Number(args[2] ?? from + 40))));
+  },
+  async pull() {
+    need(args[0], "script");
+    await attach();
+    const dir = resolve(opts.o ?? ".");
+    mkdirSync(dir, { recursive: true });
+    for (const path of args) {
+      const text = await source(path);
+      let name = path.split(/[./]/).pop().replace(/[<>:"|?*\\]/g, "_");
+      // Never write over a file that belongs to a different script, or one with unpushed edits.
+      for (let n = 2; ; n++) {
+        const file = join(dir, `${name}.luau`);
+        if (!existsSync(file)) break;
+        if (existsSync(meta(file))) {
+          const was = JSON.parse(readFileSync(meta(file), "utf8"));
+          if (was.path === path) {
+            if (readFileSync(file, "utf8") !== was.source.replace(/\r\n/g, "\n") && !opts.force)
+              throw new Error(`${file} has edits that were not pushed. Push it, or pull --force to drop them.`);
+            break;
+          }
+        }
+        name = `${name.replace(/~\d+$/, "")}~${n}`;
+      }
+      const file = join(dir, `${name}.luau`);
+      writeFileSync(file, text.replace(/\r\n/g, "\n"));
+      writeFileSync(meta(file), JSON.stringify({ path, source: text }));
+      print(`${file}  ${text.split("\n").length} lines`);
+    }
+  },
+  async push() {
+    need(args[0], "file");
+    await attach();
+    for (const file of args.map((f) => resolve(f))) {
+      if (!existsSync(meta(file))) throw new Error(`${file} was not pulled. Use: giacometti new <script> <file>`);
+      const was = JSON.parse(readFileSync(meta(file), "utf8"));
+      let next = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+      if (was.source.includes("\r\n")) next = next.replace(/\n/g, "\r\n");
+      if (next === was.source) { print(`unchanged ${was.path}`); continue; }
+      const result = await exec(luau.put(was.path, was.source, next));
+      if (!result.startsWith("OK")) throw new Error(`${was.path}: ${result}`);
+      writeFileSync(meta(file), JSON.stringify({ path: was.path, source: next }));
+      print(result);
+    }
+  },
+  async new() {
+    const path = need(args[0], "script path");
+    const file = resolve(need(args[1], "file"));
+    await attach();
+    const text = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+    const result = await exec(luau.put(path, null, text, opts.class ?? "ModuleScript"));
+    if (!result.startsWith("OK")) throw new Error(result);
+    writeFileSync(meta(file), JSON.stringify({ path, source: text }));
+    print(result);
+  },
+  async run() {
+    const code = opts.e ?? readFileSync(need(args[0], "file, - or -e") === "-" ? 0 : args[0], "utf8");
+    await attach();
+    print(await exec(code));
+  },
+  async shot() {
+    const name = need(args[0], "name");
+    const n = args.slice(1).map(Number);
+    if (n.length !== 6 || n.some((v) => !Number.isFinite(v))) throw new Error("shot needs: name x y z lookX lookY lookZ");
+    await attach();
+    print(await capture(name, n.slice(0, 3), n.slice(3)));
+  },
+  async look() {
+    const path = need(args[0], "path");
+    await attach();
+    const v = (await exec(luau.bounds(path))).split(" ").map(Number);
+    if (v.length !== 10 || v.some((x) => !Number.isFinite(x))) throw new Error(v.join(" "));
+    const [cx, cy, cz, radius, lx, ly, lz, rx, ry, rz] = v;
+    const centre = [cx, cy, cz];
+    // Field of view is 70 degrees, so radius / sin(35) just fits the object.
+    const far = Math.max(radius, 0.5) * 1.8;
+    const ways = {
+      front: [[lx, ly, lz], 1], back: [[-lx, -ly, -lz], 1], right: [[rx, ry, rz], 1], left: [[-rx, -ry, -rz], 1],
+      top: [[lx * 0.05, 1, lz * 0.05], 1], close: [[lx + rx * 0.6, 0.45, lz + rz * 0.6], 0.6],
+    };
+    const wanted = (opts.angles ?? "front,back,left,right,top,close").split(",");
+    const files = [];
+    const tag = path.split(/[./]/).pop().replace(/\W+/g, "_");
+    for (const angle of wanted) {
+      const [dir, scale] = ways[angle] ?? need(undefined, `known angle (${Object.keys(ways)})`);
+      const length = Math.hypot(...dir);
+      const position = centre.map((c, i) => c + (dir[i] / length) * far * scale + (i === 1 && angle !== "top" ? far * 0.2 * scale : 0));
+      files.push(await capture(`${tag}-${angle}`, position, centre));
+    }
+    const out = files.length > 1 && sheet(files, wanted, resolve(opts.o ?? home, `${tag}-sheet.jpg`));
+    print(out || files.join("\n"));
+  },
+  async tools() {
+    mcp = await connect();
+    const all = await mcp.tools();
+    if (!args[0]) return print(all.map((t) => t.name).join(" "));
+    const tool = all.find((t) => t.name === args[0]) ?? need(undefined, "known tool name");
+    const fields = Object.entries(tool.inputSchema.properties ?? {}).map(([k, v]) => {
+      const required = tool.inputSchema.required?.includes(k) ? "*" : "";
+      return `  ${k}${required}: ${v.type ?? "any"}${v.enum ? ` ${v.enum.join("|")}` : ""} - ${(v.description ?? "").slice(0, 140)}`;
+    });
+    print(`${tool.name}: ${(tool.description ?? "").slice(0, 600)}\n${fields.join("\n")}`);
+  },
+  async tool() {
+    const name = need(args[0], "tool name");
+    const raw = args[1] ?? "{}";
+    const input = JSON.parse(raw.startsWith("@") ? readFileSync(raw.slice(1), "utf8") : raw);
+    if (name === "publish" || /publish/i.test(name)) throw new Error("publishing is not done from here");
+    await attach();
+    const { text, images } = await mcp.call(name, { studio_id: studio, ...input });
+    if (text) print(clean(text));
+    images.forEach((image, i) => {
+      const file = resolve(opts.o ?? home, `${name}-${Date.now()}-${i}.${image.mimeType.includes("png") ? "png" : "jpg"}`);
+      writeFileSync(file, Buffer.from(image.data, "base64"));
+      print(file);
+    });
+  },
+};
+
+try {
+  if (!command || command === "help" || opts.help) console.log(HELP);
+  else if (!commands[command]) throw new Error(`unknown command ${command}\n${HELP}`);
+  else await commands[command]();
+} catch (error) {
+  console.error(`error: ${clean(error.message)}`);
+  process.exitCode = 1;
+} finally {
+  mcp?.close();
+}
