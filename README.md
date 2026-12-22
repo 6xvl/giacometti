@@ -8,15 +8,7 @@ One command, one picture. The front view looks fine; the **back** view shows tha
 
 Named after Alberto Giacometti, the sculptor known for very thin figures.
 
-```mermaid
-flowchart LR
-    A[AI agent] -- short commands --> G[giacometti]
-    G -- short answers --> A
-    G <--> M[StudioMCP<br/>ships with Studio]
-    M <--> S[Headless Roblox Studio]
-    A <-- edits --> F[(local .luau files)]
-    G <-- pull / push --> F
-```
+![Studio's full tool list is a tall stack of pages; the giacometti skill is one page](docs/why.png)
 
 ## What it does
 
@@ -66,23 +58,7 @@ $ giacometti push Shop.luau
 OK ServerScriptService.Shop 178 bytes
 ```
 
-```mermaid
-sequenceDiagram
-    participant A as Agent
-    participant G as giacometti
-    participant S as Studio
-    A->>G: pull Shop
-    G->>S: read source
-    G-->>A: Shop.luau
-    A->>A: edit the file
-    A->>G: push Shop.luau
-    G->>S: write if unchanged and it compiles
-    alt someone else edited it, or a syntax error
-        G-->>A: refused, nothing written
-    else
-        G-->>A: OK
-    end
-```
+![A script is pulled to a local file, one line is changed, and it is pushed back. Nothing is written if someone else changed it or it will not run](docs/edit.png)
 
 **Checking a model from every side:**
 
