@@ -104,6 +104,7 @@ It refuses if someone saved a newer version than the one you name.
 | `save`, `close` | save a version, close Studio |
 | `export <path>`, `import <file or assetId>` | meshes out to `.glb`, and in |
 | `upload <file>` | the asset id of a model, picture or sound |
+| `review [assetId]...` | which sounds and pictures Roblox has not approved |
 | `versions`, `publish`, `restart` | newest and live versions, going live, closing old servers |
 
 `giacometti help` lists every option.

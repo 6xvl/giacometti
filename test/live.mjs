@@ -11,7 +11,7 @@ const cli = fileURLToPath(new URL("../bin/giacometti.mjs", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "giacometti-test-"));
 const run = (...args) => {
   try { return execFileSync(process.execPath, [cli, ...args], { stdio: "pipe", maxBuffer: 5e7 }).toString().trim(); }
-  catch (e) { return "FAILED " + e.stderr.toString().trim(); }
+  catch (e) { return "FAILED " + (e.stderr.toString() || e.stdout.toString()).trim(); }
 };
 let failed = 0;
 const check = (name, ok, got) => { console.log(`${ok ? "ok  " : "FAIL"} ${name}`); if (!ok) { failed++; console.log("     " + String(got).slice(0, 300)); } };
@@ -56,6 +56,11 @@ try {
   run("run", "-e", `local p = Instance.new("Part") p.Name = "GiacomettiTestPart" p.Anchored = true p.Position = Vector3.new(0, 40, 0) p.Size = Vector3.new(4, 2, 1) p.Parent = workspace`);
   r = run("look", "Workspace.GiacomettiTestPart", "-o", dir);
   check("look makes one sheet", r.endsWith("sheet.jpg") && statSync(r).size > 1000, r);
+  r = run("run", "-e", `local s = Instance.new("Sound") s.Name = "GiacomettiTestSound" s.SoundId = "rbxassetid://9112857056" s.Parent = workspace.GiacomettiTestPart return "ok"`);
+  if (process.env.TEST_KEY) {
+    r = run("review", "--max", "200000");
+    check("review reads the ids in the open place", /\d+ of \d+ approved/.test(r), r);
+  }
   // Meshes: a block needs no upload and no key. Pass a mesh asset id you own as TEST_MESH to check import too.
   const glbFile = join(dir, "part.glb");
   r = run("export", "Workspace.GiacomettiTestPart", "-o", glbFile);

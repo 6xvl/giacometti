@@ -12,6 +12,17 @@ description: Read, edit and photograph a Roblox place through headless Studio wi
 - `giacometti start <placeId>` opens one. **One session per account and place:** it disconnects a normal Studio window holding the same place. If `start` refuses, ask the user; do not add `--force` yourself.
 - About 4 GB of memory with a place loaded. Never run two.
 
+## What the user has to set up
+Check what the task needs before you start. If something is missing, tell the user which item, why, and how to fix it, in plain words. Do not work around it.
+- **Node 18 or newer**, and the `giacometti` command itself: `npm link` in the cloned repository.
+- **Roblox Studio with headless mode, signed in** to an account that can edit the place. Only the user can sign in.
+- **Their own Open Cloud API key**, only for `review`, `versions`, `publish`, `restart`, `upload`, textures in `export`, and `import` of a file. Everything else works without it.
+  - They make it at https://create.roblox.com/dashboard/credentials, with read and write access to assets, for the account or group that owns the game. `restart` also needs write access to that experience.
+  - It goes in the `ROBLOX_OPEN_CLOUD_API_KEY` environment variable, or in a file named by `~/.giacometti.json`: `{"keyFile": "path/to/.env"}`, with the line `ROBLOX_OPEN_CLOUD_API_KEY=...`.
+  - Never ask them to paste the key into the chat, and never print it or commit it.
+- `no API key` means it is not set up. An answer of 401 or 403 means the key is wrong, expired, or not allowed to touch that game.
+- **Python with Pillow** is optional. Without it `look` gives separate pictures.
+
 ## Spend few tokens
 1. Look in this order: `tree` (narrow path, low `-d`), `find`, `grep`, `lines`, `info`. Never dump a whole service or script to read a few lines.
 2. To change code: `pull` the script to a local file, edit it with your own file tools, `push`. Never paste a whole source into `run`.
@@ -24,15 +35,17 @@ description: Read, edit and photograph a Roblox place through headless Studio wi
 - `import <file> [parent]` uploads `.glb` or `.fbx`, then places it anchored. `import <assetId>` places one that is already uploaded, so never upload the same file twice.
 - `import <file|assetId> --onto <MeshPart>` swaps only the geometry. Size, place, texture, bones and children stay. The file must hold one mesh.
 - `upload <file>` for pictures and sounds. The owner is the open place's owner unless you give `--group` or `--user`.
+- `review <assetId>...` says whether an upload is `Approved`, `Reviewing` or `Rejected`. An upload that says `Reviewing` can still be refused later, and plays or shows as nothing until it is approved. Never upload a rejected file again.
 - Uploads are permanent and moderated. Look at the thing first and check it against Roblox's current rules.
 - After an import, `look` at it. Files from Blender can arrive turned.
 
 ## Publishing
 Only when the user says so, each time. No Studio is needed.
 1. `save` if a headless Studio has edits, then `versions <placeId>`.
-2. `publish <placeId> --version <n> [--to id,id]` shows the plan. Without `--to` it is that place alone; with it, list every place, the first one too.
-3. The same line with `--yes` publishes, then checks that the live file matches.
-4. `restart <placeId>... --yes` only if asked. It disconnects players on older versions, in the named places only.
+2. After adding sounds or pictures, `review` with the place open checks every one it uses. Swap out what is not approved before publishing. `Unreadable` means this key may not see that asset.
+3. `publish <placeId> --version <n> [--to id,id]` shows the plan. Without `--to` it is that place alone; with it, list every place, the first one too.
+4. The same line with `--yes` publishes, then checks that the live file matches.
+5. `restart <placeId>... --yes` only if asked. It disconnects players on older versions, in the named places only.
 
 If it refuses because a newer save exists, someone else may have saved. Find out what changed; do not reach for `--force`.
 

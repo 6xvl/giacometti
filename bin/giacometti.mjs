@@ -22,11 +22,12 @@ const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / wh
  export <path> [-o file.glb]   meshes, textures and bones to one file for Blender
  import <file|assetId> [parent] [--name n] [--onto MeshPart]   upload if it is a file, then place it
  upload <file> [--name n] [--group id | --user id]   fbx glb gltf rbxm png jpg mp3 ogg...; prints the asset id
+ review [assetId...]           moderation state; without ids, every sound and picture in the open place
  versions <placeId>            newest saved and live versions
  publish <placeId> --version <n> [--to id,id] [--yes]   without --yes it only shows the plan
  restart <placeId>... [--yes]  close servers on an older version, in those places only
 Options: --studio <id>  --max <chars> (default 6000; the rest goes to a file)
-versions, publish, restart and upload need an Open Cloud key, not Studio.`;
+review, versions, publish, restart and upload need an Open Cloud key, not Studio.`;
 
 const argv = process.argv.slice(2);
 const opts = {};
@@ -235,6 +236,22 @@ const commands = {
   },
   async upload() {
     await send(resolve(need(args[0], "file")));
+  },
+  async review() {
+    let where = new Map();
+    let ids = args;
+    for (const id of ids) if (!/^\d+$/.test(id)) throw new Error(`${id} is not an asset id`);
+    if (!ids.length) {
+      await attach();
+      where = new Map((await exec(luau.assets())).split("\n").filter(Boolean).map((line) => [line.slice(0, line.indexOf(" ")), line.slice(line.indexOf(" ") + 1)]));
+      ids = [...where.keys()];
+      if (ids.some((id) => !/^\d+$/.test(id))) throw new Error([...where].join(" ").slice(0, 300));
+    }
+    const all = await cloud.review(ids);
+    const bad = all.filter((a) => a.state !== "Approved");
+    print([...bad.sort((a, b) => a.state.localeCompare(b.state)).map((a) => `${a.state} ${a.id} "${a.name}"${where.has(a.id) ? ` in ${where.get(a.id)}` : ""}`),
+      `${all.length - bad.length} of ${all.length} approved`].join("\n"));
+    if (bad.length) process.exitCode = 1;
   },
   async import() {
     const what = need(args[0], "file or asset id");

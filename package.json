@@ -1,6 +1,6 @@
 {
   "name": "giacometti",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Skill for AI agents: work in headless Roblox Studio without loading its whole tool list",
   "type": "module",
   "bin": { "giacometti": "bin/giacometti.mjs", "giacometti-mcp": "bin/giacometti-mcp.mjs" },

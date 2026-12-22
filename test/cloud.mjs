@@ -20,6 +20,13 @@ globalThis.fetch = async (url, options = {}) => {
   if (url.includes(":restartServers")) return reply("");
   if (url.includes("asset-delivery-api")) return reply({ location: "https://cdn.test/file" });
   if (url.startsWith("https://cdn.test")) return reply(live);
+  const asset = url.match(/\/assets\/v1\/assets\/(\d+)$/)?.[1];
+  if (asset && !options.method) {
+    if (asset === "404") return new Response("no", { status: 404 });
+    if (asset === "401") return new Response("no", { status: 401 });
+    if (asset === "429" && calls.filter((c) => c.url.endsWith("/429")).length === 1) return new Response("slow down", { status: 429 });
+    return reply({ displayName: "n" + asset, moderationResult: { moderationState: asset === "13" ? "Rejected" : "Approved" } });
+  }
   if (options.method === "PATCH") return reply({ done: true, response: { revisionId: "10" } });
   if (options.method === "POST") return reply({ done: true, response: { assetId: "77", moderationResult: { moderationState: "Approved" } } });
   throw new Error("unexpected " + url);
@@ -48,6 +55,11 @@ calls = [];
 const made = await cloud.upload(join(dir, "a.png"), "a", { groupId: "3" });
 check("a picture uploads as an Image", made.id === 77 && JSON.parse(calls[0].options.body.get("request")).assetType === "Image", made);
 check("an unknown file is refused", (await refuses(() => cloud.upload(join(dir, "a.txt"), "a", {})))?.includes("cannot upload"));
+
+calls = [];
+const states = await cloud.review(["11", "13", "404", "429", "11"]);
+check("review keeps order, drops repeats, waits when told to slow down", states.map((s) => s.state).join() === "Approved,Rejected,Unreadable,Approved", states);
+check("review stops on a bad key", (await refuses(() => cloud.review(["401"])))?.includes("401"));
 
 const part = (name, color) => ({ name, cf: [1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1], mesh: "b", texture: "", color, transparency: 0.5, cutout: false });
 const file = glb([part("A", [0.2, 0.4, 0.6]), part("B", [1, 0, 0]), part("B", [0, 1, 0])], new Map([["b", box([1, 2, 3])]]), new Map());
