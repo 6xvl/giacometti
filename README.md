@@ -2,6 +2,10 @@
 
 **A skill for AI agents that work in headless Roblox Studio with few tokens.** It reads only what is asked, edits scripts as local files, and photographs a model from every side.
 
+![A chair photographed from six sides in one picture](docs/chair-sheet.jpg)
+
+One command, one picture. The front view looks fine; the **back** view shows that one leg stops short of the floor.
+
 Named after Alberto Giacometti, the sculptor known for very thin figures.
 
 ```mermaid
@@ -82,7 +86,7 @@ sequenceDiagram
 
 **Checking a model from every side:**
 
-`giacometti look Workspace.Chair` takes the front, back, left, right, top and a close view, and returns them as one picture, so a gap or a short leg on the far side is not missed.
+`giacometti look Workspace.Chair` takes the front, back, left, right, top and a close view, and returns them as one picture. It made the image at the top of this page.
 
 ## Commands
 

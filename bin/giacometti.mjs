@@ -276,7 +276,7 @@ const commands = {
     const far = Math.max(radius, 0.5) * 1.8;
     const ways = {
       front: [[lx, ly, lz], 1], back: [[-lx, -ly, -lz], 1], right: [[rx, ry, rz], 1], left: [[-rx, -ry, -rz], 1],
-      top: [[lx * 0.05, 1, lz * 0.05], 1], close: [[lx + rx * 0.6, 0.45, lz + rz * 0.6], 0.6],
+      top: [[lx * 0.05, 1, lz * 0.05], 1], close: [[lx + rx * 0.6, 0.45, lz + rz * 0.6], 0.82],
     };
     const wanted = (opts.angles ?? "front,back,left,right,top,close").split(",");
     const files = [];
