@@ -41,6 +41,44 @@ check("publish sends that place as published", version === 10 && sent.published 
 check("the key goes to Roblox only", calls.every((c) => c.url.startsWith("https://apis.roblox.com") === !!c.options.headers?.["x-api-key"]), calls.map((c) => c.url));
 live = Buffer.from("something else");
 check("publish reports a live file that differs", (await refuses(() => cloud.publish("1", Buffer.from("<roblox!place"))))?.includes("differs"));
+live = Buffer.from("<roblox!place");
+// Roblox's busy refusal, as the operation result. `replies` is used up one publish at a time.
+const busy = { done: true, error: { message: "Save failed. Server is busy and unable to process your upload request. Please try again in a couple minutes." } };
+const good = { done: true, response: { revisionId: "10" } };
+const pretend = globalThis.fetch;
+let replies = [], waits = [], lines = [];
+globalThis.fetch = async (url, options = {}) => {
+  if (options.method !== "PATCH" || !replies.length) return pretend(url, options);
+  calls.push({ url: String(url), options });
+  const next = replies.shift();
+  return next instanceof Response ? next : new Response(JSON.stringify(next));
+};
+const sends = () => calls.filter((c) => c.options.method === "PATCH").length;
+async function attempt(answers, more = {}) {
+  calls = []; waits = []; lines = []; replies = [...answers];
+  try { return { version: await cloud.publish("1", live, { wait: async (ms) => waits.push(ms / 60000), log: (line) => lines.push(line), ...more }) }; }
+  catch (error) { return { error: error.message }; }
+}
+let got = await attempt([busy, good]);
+check("busy then success publishes and checks the live file", got.version === 10 && sends() === 2 && waits.join() === "2" && calls.some((c) => c.url.startsWith("https://cdn.test")), { got, waits });
+check("every attempt and wait is told", lines.length === 3 && lines[0].includes("attempt 1 of 3") && lines[1].includes("waiting 2 minutes") && lines[2].includes("attempt 2 of 3"), lines);
+got = await attempt([new Response(JSON.stringify({ message: busy.error.message }), { status: 409 }), good]);
+check("busy as an HTTP answer is tried again too", got.version === 10 && sends() === 2, got);
+got = await attempt([busy, busy, busy, good]);
+check("busy every time stops after 3 sends", got.error?.includes("Server is busy") && sends() === 3 && waits.join() === "2,4", { got, waits });
+got = await attempt([busy, good], { attempts: 1 });
+check("one attempt never waits", got.error?.includes("Server is busy") && sends() === 1 && !waits.length, { got, waits });
+got = await attempt([{ done: true, error: { message: "Save failed. Bad file." } }, good]);
+check("another operation error fails at once", got.error === "Save failed. Bad file." && sends() === 1 && !waits.length, got);
+got = await attempt([new Response("Server error", { status: 500 }), good]);
+check("another HTTP error fails at once", got.error?.includes("500") && sends() === 1 && !waits.length, got);
+const quiet = globalThis.fetch;
+let asked = 0;
+globalThis.fetch = async (url, options) => url.includes("/versions?") ? new Response(JSON.stringify({ assetVersions: [{ path: `assets/1/versions/${9 + asked++}`, published: true }] })) : quiet(url, options);
+got = await attempt([busy, good]);
+check("a save made while waiting stops the retry", got.error?.includes("saved while waiting") && sends() === 1, got);
+globalThis.fetch = pretend;
+
 calls = [];
 await cloud.restart(["1", "2"]);
 const body = JSON.parse(calls.at(-1).options.body);

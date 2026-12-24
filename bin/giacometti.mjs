@@ -30,6 +30,7 @@ const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / wh
  download <placeId> [--version n] [-o file.rbxl]   a local copy to try things on
  versions <placeId>            newest saved and live versions
  publish <placeId> --version <n> [--to id,id] [--yes]   without --yes it only shows the plan
+      [--attempts 3]           sends in all when Roblox says it is busy, 2 then 4... minutes apart; 1 turns it off
  restart <placeId>... [--yes]  close servers on an older version, in those places only
 Options: --studio <id>  --max <chars> (default 6000; the rest goes to a file)
 review, download, versions, publish, restart and upload need an Open Cloud key, not Studio.`;
@@ -219,6 +220,8 @@ const commands = {
     const version = Number(need(opts.version, "--version (see giacometti versions)"));
     const to = (opts.to ?? from).split(",").map((id) => placeId(id.trim(), "place in --to"));
     if (new Set(to).size !== to.length) throw new Error("--to names a place twice");
+    const attempts = Number(opts.attempts ?? 3);
+    if (!Number.isInteger(attempts) || attempts < 1 || attempts > 5) throw new Error("--attempts is a whole number from 1 to 5. 1 means never try again.");
     const newest = (await cloud.versions(from))[0];
     if (newest.version !== version && !opts.force) throw new Error(`the newest save of ${from} is ${when(newest)}, not ${version}. Someone may have saved since. Check, then use that number, or --force for the older one.`);
     const plan = [`publish ${from} version ${version} to:`];
@@ -231,7 +234,7 @@ const commands = {
     if (!opts.yes) return print(plan.join("\n") + "\nNothing published. Players get this the moment it runs: add --yes only when the user said to publish.");
     const bytes = await cloud.download(from, version);
     if (bytes.subarray(0, 7).toString() !== "<roblox") throw new Error("the downloaded version is not a place file");
-    for (const place of to) print(`published ${place} as version ${await cloud.publish(place, bytes)}, live file verified`);
+    for (const place of to) print(`published ${place} as version ${await cloud.publish(place, bytes, { attempts, log: print })}, live file verified`);
   },
   async restart() {
     placeId(args[0]);
