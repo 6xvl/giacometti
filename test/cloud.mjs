@@ -2,6 +2,8 @@
 import { writeFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL, fileURLToPath } from "node:url";
 import * as cloud from "../lib/cloud.mjs";
 import { glb, box, colours } from "../lib/glb.mjs";
 
@@ -36,7 +38,7 @@ const all = await cloud.versions("1");
 check("versions reads on to the live one", all[0].version === 9 && all.find((v) => v.published).version === 7, all);
 calls = [];
 const version = await cloud.publish("1", live);
-const sent = JSON.parse(calls[0].options.body.get("request"));
+const sent = JSON.parse(calls.find((c) => c.options.method === "PATCH").options.body.get("request"));
 check("publish sends that place as published", version === 10 && sent.published === true && sent.assetId === 1 && sent.assetType === "Place", sent);
 check("the key goes to Roblox only", calls.every((c) => c.url.startsWith("https://apis.roblox.com") === !!c.options.headers?.["x-api-key"]), calls.map((c) => c.url));
 live = Buffer.from("something else");
@@ -73,11 +75,37 @@ check("another operation error fails at once", got.error === "Save failed. Bad f
 got = await attempt([new Response("Server error", { status: 500 }), good]);
 check("another HTTP error fails at once", got.error?.includes("500") && sends() === 1 && !waits.length, got);
 const quiet = globalThis.fetch;
-let asked = 0;
-globalThis.fetch = async (url, options) => url.includes("/versions?") ? new Response(JSON.stringify({ assetVersions: [{ path: `assets/1/versions/${9 + asked++}`, published: true }] })) : quiet(url, options);
+globalThis.fetch = async (url, options) => url.includes("/versions?") ? new Response(JSON.stringify({ assetVersions: [{ path: `assets/1/versions/${sends() ? 10 : 9}`, published: true }] })) : quiet(url, options);
 got = await attempt([busy, good]);
-check("a save made while waiting stops the retry", got.error?.includes("saved while waiting") && sends() === 1, got);
+check("a save made while waiting stops the retry", got.error?.includes("saved since") && sends() === 1, got);
+got = await attempt([good], { seen: 8 });
+check("a save made since the check stops the first send", got.error?.includes("saved since") && !sends(), got);
 globalThis.fetch = pretend;
+
+// The whole command with two places. Place 1 is refused busy once, and place 2 is saved during that wait.
+const home = mkdtempSync(join(tmpdir(), "giacometti-two-"));
+writeFileSync(join(home, "roblox.mjs"), `
+const busy = ${JSON.stringify(busy)}, good = ${JSON.stringify(good)};
+let refused = false, newest = 20;
+const real = setTimeout;
+globalThis.setTimeout = (done, ms, ...more) => real(done, 0, ...more);
+globalThis.fetch = async (url, options = {}) => {
+  const reply = (body) => new Response(typeof body === "string" ? body : JSON.stringify(body));
+  const place = url.match(/assets\\/(\\d+)/)?.[1];
+  if (url.includes("/versions?")) return reply({ assetVersions: [{ path: "assets/" + place + "/versions/" + (place === "2" ? newest : 9), published: true }] });
+  if (url.includes("asset-delivery-api")) return reply({ location: "https://cdn.test/file" });
+  if (url.startsWith("https://cdn.test")) return reply("<roblox!place");
+  if (options.method !== "PATCH") return reply({ displayName: "n" });
+  console.log("sent to " + place);
+  if (refused) return reply(good);
+  refused = true;
+  newest = 21;
+  return reply(busy);
+};
+`);
+const cli = spawnSync(process.execPath, ["--import", pathToFileURL(join(home, "roblox.mjs")).href, fileURLToPath(new URL("../bin/giacometti.mjs", import.meta.url)), "publish", "1", "--version", "9", "--to", "1,2", "--yes"], { encoding: "utf8", timeout: 30000 });
+const told = cli.stdout + cli.stderr;
+check("a save on another place during a wait is not published over", cli.status !== 0 && told.includes("published 1 as version 10") && told.includes("place 2 was saved since") && !told.includes("sent to 2"), told);
 
 calls = [];
 await cloud.restart(["1", "2"]);

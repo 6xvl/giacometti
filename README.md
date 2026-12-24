@@ -88,7 +88,7 @@ Nothing published. Players get this the moment it runs: add --yes only when the 
 
 It refuses if someone saved a newer version than the one you name.
 
-If Roblox answers `Server is busy`, it sends again: 3 sends in all, waiting 2 then 4 minutes, each one printed. `--attempts <1-5>` changes that, and 1 turns it off. Every other error stops at once. One known cause is a [Team Create server that is still running](https://devforum.roblox.com/t/unable-to-publish-server-is-busy-and-unable-to-process-your-request/4631358), which can outlast the retries.
+If Roblox answers `Server is busy`, it sends again: 3 sends in all, waiting 2 then 4 minutes, each one printed. `--attempts <1-5>` changes that, and 1 turns it off. Every other error stops at once. A place saved since the command checked it is not sent to. One known cause is a [Team Create server that is still running](https://devforum.roblox.com/t/unable-to-publish-server-is-busy-and-unable-to-process-your-request/4631358), which can outlast the retries.
 
 To roll back, publish the older version again: `giacometti publish 1234 --version 52 --force --yes`. `--force` is needed because it is not the newest save.
 

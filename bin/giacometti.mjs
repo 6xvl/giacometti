@@ -224,17 +224,18 @@ const commands = {
     if (!Number.isInteger(attempts) || attempts < 1 || attempts > 5) throw new Error("--attempts is a whole number from 1 to 5. 1 means never try again.");
     const newest = (await cloud.versions(from))[0];
     if (newest.version !== version && !opts.force) throw new Error(`the newest save of ${from} is ${when(newest)}, not ${version}. Someone may have saved since. Check, then use that number, or --force for the older one.`);
-    const plan = [`publish ${from} version ${version} to:`];
+    const plan = [`publish ${from} version ${version} to:`], seen = new Map([[from, newest.version]]);
     for (const place of to) {
       const all = place === from ? null : await cloud.versions(place);
       const live = (all ?? (await cloud.versions(from))).find((v) => v.published);
       if (all && !all[0].published && !opts.force) throw new Error(`${place} has its own unpublished save, ${when(all[0])}, which this would bury. Check, then --force.`);
+      if (all) seen.set(place, all[0].version);
       plan.push(` ${place} "${(await cloud.describe(place)).displayName}", live now: ${live ? when(live) : "nothing"}`);
     }
     if (!opts.yes) return print(plan.join("\n") + "\nNothing published. Players get this the moment it runs: add --yes only when the user said to publish.");
     const bytes = await cloud.download(from, version);
     if (bytes.subarray(0, 7).toString() !== "<roblox") throw new Error("the downloaded version is not a place file");
-    for (const place of to) print(`published ${place} as version ${await cloud.publish(place, bytes, { attempts, log: print })}, live file verified`);
+    for (const place of to) print(`published ${place} as version ${await cloud.publish(place, bytes, { attempts, log: print, seen: seen.get(place) })}, live file verified`);
   },
   async restart() {
     placeId(args[0]);

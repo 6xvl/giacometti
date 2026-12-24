@@ -58,7 +58,7 @@ Only when the user says so, each time. No Studio is needed.
 3. `publish <placeId> --version <n> [--to id,id]` shows the plan. Without `--to` it is that place alone; with it, list every place, the first one too.
 4. The same line with `--yes` publishes, then checks that the live file matches.
    - When Roblox answers `Server is busy`, it sends again by itself: 3 sends, waiting 2 then 4 minutes, so give the command 10 minutes or run it in the background. `--attempts 1` turns that off; up to 5 is allowed. Every other error stops at once.
-   - Still busy after that: the place probably has a Team Create server, which stays a while after people leave. Ask the user to have everyone close the place, wait, then publish again. It stops instead of sending again if someone saved during a wait.
+   - Still busy after that: the place probably has a Team Create server, which stays a while after people leave. Ask the user to have everyone close the place, wait, then publish again. It refuses to send to any place saved since the check at the start of the command, including a save during another place's wait.
 5. `restart <placeId>... --yes` only if asked. It disconnects players on older versions, in the named places only.
 
 **Rollback** is publishing an older version again: `publish <placeId> --version <old> --force --yes`, only when the user asks. The plan shows the "live now" number before each publish; keep it. `--force` is needed because the old version is not the newest save, and it also skips the unsaved-work check on the other places, so read the plan without `--yes` first.
