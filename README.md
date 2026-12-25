@@ -113,6 +113,7 @@ To roll back, publish the older version again: `giacometti publish 1234 --versio
 | `upload <file>` | the asset id of a model, picture or sound |
 | `review [assetId]...` | which sounds and pictures Roblox has not approved |
 | `versions`, `publish`, `restart` | newest and live versions, going live, closing old servers |
+| `sync pull`, `sync drift`, `sync push` | every script in step with a git folder; off until you switch it on |
 
 `giacometti help` lists every option.
 
@@ -151,8 +152,10 @@ Use giacometti to find why the shop charges the wrong price
 - A loaded place takes a lot of memory (about 4 GB for the game this was built on).
 - All tools on one computer share Studio's local bridge. If another one hangs it, `start` reports "Unable to reach Roblox Studio"; restart that other tool.
 - `run` works in edit mode: there is no player, and it does not playtest.
+- **Team Create:** headless Studio joins the live session. Edits reach your team at once and stay even if you close without saving.
+- **Sync** is for projects that keep every script in git, with folders matching Studio. Turn it on with `"sync": true` in `~/.giacometti.json` (or `GIACOMETTI_SYNC=1`). `sync drift <commit>` shows what changed in Studio since then. `sync push <base> [head]` writes your changes and skips any script someone changed in Studio meanwhile.
 - Made and tested on Windows. The macOS path is a guess and untested. Roblox can change its tools at any time.
-- `npm test` checks publishing against a pretend Roblox, reads made-up scan pictures, then checks the rest against an open headless Studio. Use a test place.
+- `npm test` checks publishing against a pretend Roblox, reads made-up scan pictures, checks sync against recorded replies, then checks the rest against an open headless Studio. Use a test place.
 - Export covers mesh parts and blocks. Wedges, unions and other shapes are listed as left out.
 
 ## Licence

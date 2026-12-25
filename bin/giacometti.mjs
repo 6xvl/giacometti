@@ -9,6 +9,7 @@ import * as luau from "../lib/luau.mjs";
 import * as cloud from "../lib/cloud.mjs";
 import { glb, unpack, box, colours } from "../lib/glb.mjs";
 import * as view from "../lib/view.mjs";
+import * as sync from "../lib/sync.mjs";
 
 const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / when a name has a dot)
  start <placeId|file.rbxl> [--force]  open headless         status | save | close [--save]
@@ -32,6 +33,8 @@ const HELP = `giacometti <command>   (paths: Workspace.Folder.Name, or with / wh
  publish <placeId> --version <n> [--to id,id] [--yes]   without --yes it only shows the plan
       [--attempts 3]           sends in all when Roblox says it is busy, 2 then 4... minutes apart; 1 turns it off
  restart <placeId>... [--yes]  close servers on an older version, in those places only
+ sync pull [-o dir] | drift [ref] | push <base> [head]   [--repo dir] [--roots A,B.C]   (off until switched on)
+      every script vs a git folder; push refuses scripts Studio changed since base
 Options: --studio <id>  --max <chars> (default 6000; the rest goes to a file)
 review, download, versions, publish, restart and upload need an Open Cloud key, not Studio.`;
 
@@ -499,6 +502,28 @@ const commands = {
       return `  ${k}${required}: ${v.type ?? "any"}${v.enum ? ` ${v.enum.join("|")}` : ""} - ${(v.description ?? "").slice(0, 140)}`;
     });
     print(`${tool.name}: ${(tool.description ?? "").slice(0, 600)}\n${fields.join("\n")}`);
+  },
+  // Off by default: whole-place pulls and pushes are for people who keep the scripts in git.
+  async sync() {
+    if (!sync.enabled()) throw new Error('sync is off. Turn it on with "sync": true in ~/.giacometti.json, or GIACOMETTI_SYNC=1');
+    const what = need(args[0], "pull, drift or push");
+    sync.configure({ roots: opts.roots?.split(",").map((r) => r.trim()).filter(Boolean), studio: opts.studio });
+    const repo = resolve(opts.repo ?? ".");
+    if (what === "pull") {
+      const into = resolve(opts.o ?? repo);
+      return print(`pulled ${sync.pull(into).length} scripts into ${into}`);
+    }
+    if (what === "drift") {
+      const r = sync.drift(args[1] ?? "HEAD", repo);
+      if (r.changed.length + r.onlyStudio.length + r.onlyGit.length) process.exitCode = 1;
+      return print(JSON.stringify(r, null, 1));
+    }
+    if (what === "push") {
+      const r = sync.push(need(args[1], "base commit"), args[2] ?? "HEAD", repo);
+      if (r.failed.length || r.stale.length || r.skipped.length) process.exitCode = 1;
+      return print(JSON.stringify(r, null, 1));
+    }
+    throw new Error(`unknown sync step ${what}: use pull, drift or push`);
   },
   async tool() {
     const name = need(args[0], "tool name");

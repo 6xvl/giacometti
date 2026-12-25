@@ -65,6 +65,21 @@ Only when the user says so, each time. No Studio is needed.
 
 In every other case, if it refuses because a newer save exists, someone else may have saved. Find out what changed; do not reach for `--force`.
 
+## Whole place in git (off unless switched on)
+For projects that keep every script in a git folder whose paths match Studio (`ServerScriptService/Services/Shop.luau` is `ServerScriptService.Services.Shop`). The user turns it on with `"sync": true` in `~/.giacometti.json`, or `GIACOMETTI_SYNC=1`. If it says it is off, tell them; do not turn it on yourself.
+- `sync pull [-o dir]` writes every script under the roots into the folder.
+- `sync drift [ref]` lists scripts that differ between Studio and that commit. Run it right before every push: a teammate may have edited in Studio.
+- `sync push <base> [head]` writes the scripts changed between the two commits. It refuses any script Studio changed since `base`, and never creates or deletes scripts: add new ones with `new` first.
+- `--repo dir` (default: here) and `--roots ServerScriptService,ReplicatedStorage.Shared` (default: ServerScriptService, ReplicatedStorage, StarterPlayer, StarterGui).
+- A name with `.` or `/` in it cannot map to a file, so it stops and names the script to rename.
+
+## Team Create
+In a Team Create place, headless Studio joins the live session.
+- Every edit reaches the others at once and stays, even after `close` without `--save`. A `push` there is as good as a save, so ask the user first.
+- Tests and checks must never create or change instances. Load new modules from their text with `loadstring` instead.
+- A teammate's open script draft from an older copy can overwrite a pushed script when they commit it. Check drift before and after pushing, and ask the user to have teammates reload their scripts.
+- `publish` fails with `Server is busy` while a Team Create server runs (see Publishing).
+
 ## Safety
 - `push` refuses when the script changed in Studio since `pull` (Team Create). Pull again and redo the edit.
 - `save` writes a version to Roblox. It never publishes.

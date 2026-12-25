@@ -4,6 +4,6 @@
   "description": "Skill for AI agents: work in headless Roblox Studio without loading its whole tool list",
   "type": "module",
   "bin": { "giacometti": "bin/giacometti.mjs", "giacometti-mcp": "bin/giacometti-mcp.mjs" },
-  "scripts": { "test": "node test/cloud.mjs && node test/view.mjs && node test/live.mjs" },
+  "scripts": { "test": "node test/cloud.mjs && node test/view.mjs && node --test test/sync.mjs && node test/live.mjs" },
   "engines": { "node": ">=18" }
 }
